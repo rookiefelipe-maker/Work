@@ -41,6 +41,10 @@ details{margin-top:8px}
 summary{cursor:pointer;color:var(--mut);font-size:13px}
 .ses{display:flex;justify-content:space-between;align-items:center;font-size:13px;padding:4px 0;border-top:1px solid var(--bd);margin-top:4px;font-variant-numeric:tabular-nums}
 .scroll{overflow-x:auto}
+.notes textarea{min-height:64px;margin:8px 0 6px;font-size:14px}
+.note{border-top:1px solid var(--bd);margin-top:6px;padding-top:6px}
+.nh{display:flex;justify-content:space-between;align-items:center;color:var(--mut);font-size:12px}
+.nt{font-size:14px;white-space:pre-wrap;word-break:break-word;margin-top:2px}
 dialog{background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:14px;padding:18px;width:min(360px,92vw)}
 dialog::backdrop{background:rgba(0,0,0,.65)}
 dialog label{display:block;font-size:13px;color:var(--mut);margin-top:12px}
@@ -129,8 +133,21 @@ function render(){
       <div class="sub" data-t="${a.id}">${r?'<span class="live">● Trabajando · </span>':''}${a.d?'Finalizada el '+fDT(a.d)+' · ':''}Total: ${fD(tot(a))} · ${ss.length} sesión(es)</div></div>
       ${a.d?'':`<button class="${r?'stop':'p'}" onclick="toggle('${a.id}')">${r?'Detener':'Iniciar'}</button>`}</div>
       ${ss.length?`<details><summary>Ver registros</summary>${ss.map(s=>`<div class="ses"><span>${fDT(s.s)} → ${s.e?fT(s.e):"en curso"} · ${fD(dur(s))}</span><span style="white-space:nowrap"><button class="g" onclick="editSes('${s.id}')">Editar</button><button class="g" onclick="delSes('${s.id}')">✕</button></span></div>`).join("")}</details>`:""}
+      ${notesHTML(a)}
       <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:auto;padding-top:10px"><button onclick="fin('${a.id}')">${a.d?'Reabrir':'Finalizar'}</button><button class="danger" onclick="delAct('${a.id}')">Eliminar</button></div></div>`}).join("");
 }
+const openN=new Set(),drafts={};
+function notesHTML(a){
+  const ns=[...(a.notes||[])].sort((x,y)=>y.t-x.t);
+  return `<details class="notes"${openN.has(a.id)?' open':''} ontoggle="togN('${a.id}',this.open)"><summary>Notas${ns.length?' ('+ns.length+')':''}</summary>
+    <textarea id="nt-${a.id}" placeholder="Escribe una actualización… (Ctrl+Enter para agregar)" oninput="drafts['${a.id}']=this.value" onkeydown="if((event.ctrlKey||event.metaKey)&&event.key==='Enter')addNote('${a.id}')">${esc(drafts[a.id]||'')}</textarea>
+    <button class="p" onclick="addNote('${a.id}')">Agregar nota</button>
+    ${ns.map(n=>`<div class="note"><div class="nh"><span>${fDT(n.t)}</span><button class="g" onclick="delNote('${a.id}','${n.id}')">✕</button></div><div class="nt">${esc(n.x)}</div></div>`).join("")}
+  </details>`;
+}
+function togN(id,o){o?openN.add(id):openN.delete(id)}
+function addNote(id){const a=S.acts.find(x=>x.id===id),v=($("#nt-"+id).value||"").trim();if(!a||!v)return;(a.notes=a.notes||[]).push({id:uid(),t:Date.now(),x:v.slice(0,1000)});delete drafts[id];openN.add(id);save();render()}
+function delNote(aid,nid){if(!confirm("¿Eliminar esta nota?"))return;const a=S.acts.find(x=>x.id===aid);if(!a)return;a.notes=(a.notes||[]).filter(n=>n.id!==nid);save();render()}
 function esc(t){return t.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 setInterval(()=>{S.acts.forEach(a=>{const e=document.querySelector(`[data-t="${a.id}"]`);if(e&&run(a))e.innerHTML=`<span class="live">● Trabajando · </span>Total: ${fD(tot(a))} · ${S.sess.filter(s=>s.a===a.id).length} sesión(es)`})},1000);
 
@@ -238,7 +255,7 @@ $("#nOk").onclick=()=>{
     S.hist.push({id:uid(),label:new Date(Math.min(...S.sess.map(s=>s.s))).toLocaleDateString("es",{weekday:"long",day:"numeric",month:"long",year:"numeric"}),acts:JSON.parse(JSON.stringify(S.acts)),sess:JSON.parse(JSON.stringify(S.sess))});
     hSel=null;
   }
-  S.acts=$("#keep").checked?S.acts.filter(a=>!a.d).map(a=>({id:a.id,n:a.n})):[];
+  S.acts=$("#keep").checked?S.acts.filter(a=>!a.d).map(a=>({id:a.id,n:a.n,notes:a.notes||[]})):[];
   S.sess=[];save();$("#dlgN").close();render();report();renderHist();
   $("#bulkbox").hidden=false;$("#bulk").focus();
 };
