@@ -32,7 +32,11 @@ button.g{border:0;background:none;color:var(--mut);padding:4px 8px}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;display:flex;flex-direction:column;border-left:6px solid var(--c)}
 #list{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-top:14px}
 #list .empty{grid-column:1/-1}
-.card button:not(.p):not(.stop){font-size:13px;padding:6px 10px}
+.card button.g{font-size:13px}
+.acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(86px,1fr));gap:8px;margin-top:auto;padding-top:16px}
+.acts button{width:100%;font-size:13px;padding:8px 6px;text-align:center}
+.card button.chip{align-self:flex-start;margin-top:10px;font-size:12px;padding:3px 11px;border-radius:999px;color:var(--mut);background:none}
+.card button.chip:hover{color:var(--ac);border-color:var(--ac)}
 .top{display:flex;align-items:center;gap:10px;justify-content:space-between}
 .name{font-weight:600;word-break:break-word}
 .sub{color:var(--mut);font-size:13px}
@@ -42,9 +46,12 @@ summary{cursor:pointer;color:var(--mut);font-size:13px}
 .ses{display:flex;justify-content:space-between;align-items:center;font-size:13px;padding:4px 0;border-top:1px solid var(--bd);margin-top:4px;font-variant-numeric:tabular-nums}
 .scroll{overflow-x:auto}
 dialog textarea{min-height:120px}
-.note{border-top:1px solid var(--bd);margin-top:6px;padding-top:6px}
+.dh{font-weight:600;font-size:17px}
+#vList{max-height:55vh;overflow:auto;margin-top:6px;padding-right:2px}
+.note{background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:10px 12px;margin-top:8px}
 .nh{display:flex;justify-content:space-between;align-items:center;color:var(--mut);font-size:12px}
-.nt{font-size:14px;white-space:pre-wrap;word-break:break-word;margin-top:2px}
+.nt{font-size:14px;white-space:pre-wrap;word-break:break-word;margin-top:4px}
+dialog#dlgView{width:min(460px,92vw)}
 dialog{background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:14px;padding:18px;width:min(360px,92vw)}
 dialog::backdrop{background:rgba(0,0,0,.65)}
 dialog label{display:block;font-size:13px;color:var(--mut);margin-top:12px}
@@ -88,6 +95,12 @@ canvas{width:100%;height:auto;border:1px solid var(--bd);border-radius:12px;back
   <p class="sub" style="margin:8px 0 0">El reporte de hoy se guarda en “Días anteriores” y los registros de tiempo se reinician.</p>
   <label style="display:flex;align-items:center;color:var(--tx);font-size:14px;margin-top:14px"><input type="checkbox" id="keep" checked>Conservar las actividades sin finalizar (con tiempo en cero)</label>
   <div class="row" style="margin-top:16px;justify-content:flex-end"><button id="nNo">Cancelar</button><button class="p" id="nOk">Empezar nuevo día</button></div>
+</dialog>
+<dialog id="dlgView">
+  <div class="dh">Notas</div>
+  <div class="sub" id="vName"></div>
+  <div id="vList"></div>
+  <div class="row" style="margin-top:14px;justify-content:flex-end"><button id="vAdd">+ Nota</button><button class="p" id="vClose">Cerrar</button></div>
 </dialog>
 <dialog id="dlgNote">
   <div style="font-weight:600">Agregar nota</div>
@@ -137,23 +150,22 @@ function render(){
     return `<div class="card" style="--c:${col(a)};${a.d?'opacity:.6':''}">
       <div class="top"><div><div class="name">${a.d?'✓ ':''}${esc(a.n)}</div>
       <div class="sub" data-t="${a.id}">${r?'<span class="live">● Trabajando · </span>':''}${a.d?'Finalizada el '+fDT(a.d)+' · ':''}Total: ${fD(tot(a))} · ${ss.length} sesión(es)</div></div></div>
+      ${(a.notes||[]).length?`<button class="chip" onclick="viewNotes('${a.id}')">Ver notas (${a.notes.length})</button>`:""}
       ${ss.length?`<details><summary>Ver registros</summary>${ss.map(s=>`<div class="ses"><span>${fDT(s.s)} → ${s.e?fT(s.e):"en curso"} · ${fD(dur(s))}</span><span style="white-space:nowrap"><button class="g" onclick="editSes('${s.id}')">Editar</button><button class="g" onclick="delSes('${s.id}')">✕</button></span></div>`).join("")}</details>`:""}
-      ${notesHTML(a)}
-      <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-start;margin-top:auto;padding-top:10px">${a.d?'':`<button class="${r?'stop':'p'}" onclick="toggle('${a.id}')">${r?'Detener':'Iniciar'}</button>`}<button onclick="openNote('${a.id}')">Nota</button><button onclick="fin('${a.id}')">${a.d?'Reabrir':'Finalizar'}</button><button class="danger" onclick="delAct('${a.id}')">Eliminar</button></div></div>`}).join("");
+      <div class="acts">${a.d?'':`<button class="${r?'stop':'p'}" onclick="toggle('${a.id}')">${r?'Detener':'Iniciar'}</button>`}<button onclick="openNote('${a.id}')">Nota</button><button onclick="fin('${a.id}')">${a.d?'Reabrir':'Finalizar'}</button><button class="danger" onclick="delAct('${a.id}')">Eliminar</button></div></div>`}).join("");
 }
-const openN=new Set();
-let noteId=null;
-function notesHTML(a){
-  const ns=[...(a.notes||[])].sort((x,y)=>y.t-x.t);
-  if(!ns.length)return "";
-  return `<details class="notes"${openN.has(a.id)?' open':''} ontoggle="togN('${a.id}',this.open)"><summary>Notas (${ns.length})</summary>
-    ${ns.map(n=>`<div class="note"><div class="nh"><span>${fDT(n.t)}</span><button class="g" onclick="delNote('${a.id}','${n.id}')">✕</button></div><div class="nt">${esc(n.x)}</div></div>`).join("")}
-  </details>`;
+let noteId=null,viewId=null;
+function viewNotes(id){viewId=id;if(renderView())$("#dlgView").showModal()}
+function renderView(){
+  const a=S.acts.find(x=>x.id===viewId),ns=a?[...(a.notes||[])].sort((x,y)=>y.t-x.t):[];
+  if(!ns.length){if($("#dlgView").open)$("#dlgView").close();return false}
+  $("#vName").textContent=a.n;
+  $("#vList").innerHTML=ns.map(n=>`<div class="note"><div class="nh"><span>${fDT(n.t)}</span><button class="g" onclick="delNote('${a.id}','${n.id}')">✕</button></div><div class="nt">${esc(n.x)}</div></div>`).join("");
+  return true;
 }
-function togN(id,o){o?openN.add(id):openN.delete(id)}
 function openNote(id){const a=S.acts.find(x=>x.id===id);if(!a)return;noteId=id;$("#nName").textContent=a.n;$("#nText").value="";$("#dlgNote").showModal();$("#nText").focus()}
-function saveNote(){const a=S.acts.find(x=>x.id===noteId),v=$("#nText").value.trim();if(!a||!v)return;(a.notes=a.notes||[]).push({id:uid(),t:Date.now(),x:v.slice(0,1000)});openN.add(a.id);save();$("#dlgNote").close();render()}
-function delNote(aid,nid){if(!confirm("¿Eliminar esta nota?"))return;const a=S.acts.find(x=>x.id===aid);if(!a)return;a.notes=(a.notes||[]).filter(n=>n.id!==nid);save();render()}
+function saveNote(){const a=S.acts.find(x=>x.id===noteId),v=$("#nText").value.trim();if(!a||!v)return;(a.notes=a.notes||[]).push({id:uid(),t:Date.now(),x:v.slice(0,1000)});save();$("#dlgNote").close();render()}
+function delNote(aid,nid){if(!confirm("¿Eliminar esta nota?"))return;const a=S.acts.find(x=>x.id===aid);if(!a)return;a.notes=(a.notes||[]).filter(n=>n.id!==nid);save();render();if($("#dlgView").open)renderView()}
 function esc(t){return t.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 setInterval(()=>{S.acts.forEach(a=>{const e=document.querySelector(`[data-t="${a.id}"]`);if(e&&run(a))e.innerHTML=`<span class="live">● Trabajando · </span>Total: ${fD(tot(a))} · ${S.sess.filter(s=>s.a===a.id).length} sesión(es)`})},1000);
 
@@ -235,6 +247,8 @@ let editId=null;
 function editSes(id){const s=S.sess.find(x=>x.id===id);if(!s)return;editId=id;const a=S.acts.find(x=>x.id===s.a);$("#eName").textContent=a?a.n:"";$("#eS").value=toL(s.s);$("#eE").value=s.e?toL(s.e):"";$("#dlg").showModal()}
 $("#eNo").onclick=()=>$("#dlg").close();
 $("#nnNo").onclick=()=>$("#dlgNote").close();
+$("#vClose").onclick=()=>$("#dlgView").close();
+$("#vAdd").onclick=()=>{$("#dlgView").close();openNote(viewId)};
 $("#nnOk").onclick=saveNote;
 $("#nText").addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key==="Enter")saveNote()});
 $("#eOk").onclick=()=>{
