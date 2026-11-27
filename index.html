@@ -178,33 +178,43 @@ function delNote(aid,nid){if(!confirm("¿Eliminar esta nota?"))return;const a=S.
 function esc(t){return t.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 setInterval(()=>{S.acts.forEach(a=>{const e=document.querySelector(`[data-t="${a.id}"]`);if(e&&run(a))e.innerHTML=`<span class="live">● Trabajando · </span>Total: ${fD(tot(a))} · ${S.sess.filter(s=>s.a===a.id).length} sesión(es)`})},1000);
 
-let CVS="#cv",RT=null,LANG="es";
+let CVS="#cv",RT=null,RF=null,LANG="es";
 try{LANG=localStorage.getItem("replang")==="en"?"en":"es"}catch(e){}
+const hStart=h=>{const f=h.from||0,t=[...h.sess.map(q=>q.s),...h.acts.flatMap(a=>(a.notes||[]).filter(n=>n.t>=f).map(n=>n.t))];return t.length?Math.min(...t):(f||Date.now())};
 function report(h){
   if(!h)return drawReport();
-  const A=S.acts,B=S.sess;S.acts=h.acts;S.sess=h.sess;CVS="#cv2";RT=(LANG==="en"?"Report · ":"Reporte · ")+new Date(Math.min(...h.sess.map(q=>q.s))).toLocaleDateString(LANG,{weekday:"long",day:"numeric",month:"long",year:"numeric"});
-  try{drawReport()}finally{S.acts=A;S.sess=B;CVS="#cv";RT=null}
+  const A=S.acts,B=S.sess;S.acts=h.acts;S.sess=h.sess;CVS="#cv2";RF=h.from||0;RT=(LANG==="en"?"Report · ":"Reporte · ")+new Date(hStart(h)).toLocaleDateString(LANG,{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+  try{drawReport()}finally{S.acts=A;S.sess=B;CVS="#cv";RT=null;RF=null}
 }
 function drawReport(){
-  const cv=$(CVS),ss=S.sess,acts=S.acts.filter(a=>ss.some(s=>s.a===a.id));
+  const cv=$(CVS),ss=S.sess,from=RF!=null?RF:(S.dayStart||0),dn=a=>(a.notes||[]).filter(n=>n.t>=from).sort((p,q)=>p.t-q.t),acts=S.acts.filter(a=>ss.some(s=>s.a===a.id)||dn(a).length);
   const W=1000,P=24,LM=200,RM=130,RH=46,top=96,rowH=28,headH=46,gap=16;
   const BG="#222220",TX="#efeee9",MU="#9a988f",LN="#363632";
-  const L=LANG==="en"?{title:"Activity report",empty:"No sessions recorded yet.",tt:"Total time: ",det:"Activity details",tot:"Total ",s1:" session",sn:" sessions",se:"Session ",run:"in progress",foot:"Each bar in the timeline is a work session."}
-    :{title:"Reporte de actividades",empty:"Aún no hay sesiones registradas.",tt:"Tiempo total: ",det:"Detalle por actividad",tot:"Total ",s1:" sesión",sn:" sesiones",se:"Sesión ",run:"en curso",foot:"Cada barra de la línea de tiempo es una sesión de trabajo."};
+  const L=LANG==="en"?{title:"Activity report",empty:"No sessions recorded yet.",tt:"Total time: ",det:"Activity details",tot:"Total ",s1:" session",sn:" sessions",se:"Session ",run:"in progress",foot:"Each bar in the timeline is a work session.",note:"Note",done:"Completed",open:"Not completed"}
+    :{title:"Reporte de actividades",empty:"Aún no hay sesiones registradas.",tt:"Tiempo total: ",det:"Detalle por actividad",tot:"Total ",s1:" sesión",sn:" sesiones",se:"Sesión ",run:"en curso",foot:"Cada barra de la línea de tiempo es una sesión de trabajo.",note:"Nota",done:"Finalizada",open:"Sin finalizar"};
   const fT=t=>new Date(t).toLocaleTimeString(LANG,{hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}),
     fDay=t=>new Date(t).toLocaleDateString(LANG,{day:"numeric",month:"short"}),
     fDT=t=>fDay(t)+" "+fT(t);
   const F=(z,b)=>(b?"bold ":"")+z+"px system-ui,sans-serif";
+  const mc=document.createElement("canvas").getContext("2d");mc.font=F(14);
+  const wrap=t=>{const mw=W-P-(P+90),out=[];
+    for(const para of t.split("\n")){let cur="";
+      for(const w of para.split(/\s+/).filter(Boolean)){const nx=cur?cur+" "+w:w;if(mc.measureText(nx).width>mw&&cur){out.push(cur);cur=w}else cur=nx}
+      out.push(cur)}
+    if(out.length>4){out.length=4;let l=out[3];while(mc.measureText(l+"…").width>mw&&l.length>1)l=l.slice(0,-1);out[3]=l+"…"}
+    return out};
+  const NL=new Map(acts.map(a=>[a.id,dn(a).map(n=>({lines:wrap(fDT(n.t)+" · "+n.x)}))]));
+  const nH=a=>NL.get(a.id).reduce((n,b)=>n+(b.lines.length-1)*20+26,0);
   const y0=top+acts.length*RH+52;
   let H=160;
-  if(acts.length){H=y0+34+40;acts.forEach(a=>{H+=headH+ss.filter(s=>s.a===a.id).length*rowH+gap})}
+  if(acts.length){H=y0+34+40;acts.forEach(a=>{H+=headH+ss.filter(s=>s.a===a.id).length*rowH+nH(a)+gap})}
   cv.width=W;cv.height=H;
   const x=cv.getContext("2d");
   const fit=(t,m)=>{while(x.measureText(t).width>m&&t.length>3)t=t.slice(0,-2);return t};
   x.fillStyle=BG;x.fillRect(0,0,W,H);
   x.textAlign="left";x.fillStyle=TX;x.font=F(24,1);x.fillText(RT||L.title,P,40);
   if(!acts.length){x.font=F(16);x.fillStyle=MU;x.fillText(L.empty,P,80);return}
-  const t0=Math.min(...ss.map(s=>s.s)),t1=Math.max(...ss.map(s=>s.e||Date.now())),span=Math.max(t1-t0,1000);
+  const tt=ss.length?ss.flatMap(s=>[s.s,s.e||Date.now()]):acts.flatMap(a=>dn(a).map(n=>n.t)),t0=Math.min(...tt),t1=Math.max(...tt),span=Math.max(t1-t0,1000);
   x.font=F(14);x.fillStyle=MU;
   x.fillText(fDT(t0)+"  →  "+fDT(t1)+"   ·   "+L.tt+fD(ss.reduce((n,s)=>n+dur(s),0)),P,64);
   // línea de tiempo general
@@ -228,10 +238,11 @@ function drawReport(){
   x.fillStyle=TX;x.font=F(18,1);x.fillText(L.det,P,y+8);
   y+=34;
   acts.forEach(a=>{
-    const list=ss.filter(s=>s.a===a.id).sort((m,n)=>m.s-n.s),h=headH+list.length*rowH;
+    const list=ss.filter(s=>s.a===a.id).sort((m,n)=>m.s-n.s),h=headH+list.length*rowH+nH(a);
     const mx=Math.max(...list.map(dur),1);
     x.fillStyle=col(a);x.fillRect(P,y,6,h-6);
-    x.font=F(17,1);x.fillStyle=TX;x.fillText(fit(a.n,560),P+18,y+20);
+    x.font=F(17,1);x.fillStyle=TX;const nm=fit(a.n,430);x.fillText(nm,P+18,y+20);const nw=x.measureText(nm).width;
+    x.font=F(12,1);x.fillStyle=a.d?"#5fb8a0":"#e8a04a";x.fillText(a.d?"✓ "+L.done:L.open,P+18+nw+12,y+20);
     x.font=F(14);x.fillStyle=col(a);x.textAlign="right";
     x.fillText(L.tot+fD(tot(a))+"  ·  "+list.length+(list.length==1?L.s1:L.sn),W-P,y+20);
     x.textAlign="left";
@@ -245,6 +256,8 @@ function drawReport(){
       x.fillStyle=col(a);x.fillRect(600,yy-11,Math.max(230*dur(s)/mx,3),10);
       x.fillStyle=TX;x.textAlign="right";x.fillText(fD(dur(s)),W-P,yy);x.textAlign="left";
     });
+    let ny=y+headH+list.length*rowH;
+    NL.get(a.id).forEach(b=>{b.lines.forEach((ln,k)=>{if(k===0){x.fillStyle=MU;x.font=F(13);x.fillText(L.note,P+18,ny)}x.fillStyle=TX;x.font=F(14);x.fillText(ln,P+90,ny+k*20)});ny+=(b.lines.length-1)*20+26});
     y+=h+gap;
     x.strokeStyle=LN;x.beginPath();x.moveTo(P,y-gap/2-3);x.lineTo(W-P,y-gap/2-3);x.stroke();
   });
@@ -277,7 +290,7 @@ function renderHist(){
 }
 function drawH(){const h=S.hist.find(x=>x.id===hSel);$("#hwrap").hidden=$("#hdl").hidden=$("#hdel").hidden=!h;if(h)report(h)}
 $("#hsel").onchange=e=>{hSel=e.target.value||null;drawH()};
-$("#hdl").onclick=()=>{const h=S.hist.find(x=>x.id===hSel);if(!h)return;drawH();const l=document.createElement("a");l.download=(LANG==="en"?"report-":"reporte-")+new Date(Math.min(...h.sess.map(q=>q.s))).toISOString().slice(0,10)+".png";l.href=$("#cv2").toDataURL("image/png");l.click()};
+$("#hdl").onclick=()=>{const h=S.hist.find(x=>x.id===hSel);if(!h)return;drawH();const l=document.createElement("a");l.download=(LANG==="en"?"report-":"reporte-")+new Date(hStart(h)).toISOString().slice(0,10)+".png";l.href=$("#cv2").toDataURL("image/png");l.click()};
 $("#hdel").onclick=()=>{if(!confirm("¿Eliminar este día del historial?"))return;S.hist=S.hist.filter(h=>h.id!==hSel);hSel=null;save();renderHist()};
 function nInfo(){
   const pend=S.acts.filter(a=>!a.d&&!a.r).length,rec=S.acts.filter(a=>a.r).length,keep=$("#keep").checked;
@@ -288,13 +301,14 @@ $("#newday").onclick=()=>{$("#keep").checked=true;nInfo();$("#dlgN").showModal()
 $("#nNo").onclick=()=>$("#dlgN").close();
 $("#nOk").onclick=()=>{
   stopAll();
-  if(S.sess.length){
-    S.hist.push({id:uid(),label:new Date(Math.min(...S.sess.map(s=>s.s))).toLocaleDateString("es",{weekday:"long",day:"numeric",month:"long",year:"numeric"}),acts:JSON.parse(JSON.stringify(S.acts)),sess:JSON.parse(JSON.stringify(S.sess))});
+  const hh={acts:JSON.parse(JSON.stringify(S.acts)),sess:JSON.parse(JSON.stringify(S.sess)),from:S.dayStart||0};
+  if(hh.sess.length||hh.acts.some(a=>(a.notes||[]).some(n=>n.t>=hh.from))){
+    hh.id=uid();hh.label=new Date(hStart(hh)).toLocaleDateString("es",{weekday:"long",day:"numeric",month:"long",year:"numeric"});S.hist.push(hh);
     hSel=null;
   }
   const keep=$("#keep").checked;
   S.acts=S.acts.filter(a=>a.r||(keep&&!a.d)).map(a=>{const o={id:a.id,n:a.n,notes:a.d?[]:(a.notes||[])};if(a.r)o.r=1;if(!a.d)o.carried=(a.carried||0)+1;return o});
-  S.sess=[];save();$("#dlgN").close();render();report();renderHist();
+  S.sess=[];S.dayStart=Date.now();save();$("#dlgN").close();render();report();renderHist();
   $("#bulkbox").hidden=false;$("#bulk").focus();
 };
 $("#lang").value=LANG;
