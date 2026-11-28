@@ -158,6 +158,7 @@ function render(){
       <div class="top"><div><div class="name">${a.d?'✓ ':''}${esc(a.n)}</div>
       <div class="sub" data-t="${a.id}">${r?'<span class="live">● Trabajando · </span>':''}${a.d?'Finalizada el '+fDT(a.d)+' · ':''}Total: ${fD(tot(a))} · ${ss.length} sesión(es)</div></div>
       <button class="g rec${a.r?' on':''}" aria-pressed="${!!a.r}" title="${a.r?'Recurrente: vuelve cada día (clic para quitar)':'Marcar como recurrente: vuelve cada día'}" onclick="toggleRec('${a.id}')">↻</button></div>
+      ${a.d&&!ss.length?`<div class="tags"><span class="tag">Sin tiempo · aparece en el reporte con sus notas</span></div>`:""}
       ${a.carried&&!a.d?`<div class="tags"><span class="tag warn">↪ ${a.carried===1?'Pendiente de ayer':'Pendiente desde hace '+a.carried+' días'}</span></div>`:""}
       ${(a.notes||[]).length?`<button class="chip" onclick="viewNotes('${a.id}')">Ver notas (${a.notes.length})</button>`:""}
       ${ss.length?`<details><summary>Ver registros</summary>${ss.map(s=>`<div class="ses"><span>${fDT(s.s)} → ${s.e?fT(s.e):"en curso"} · ${fD(dur(s))}</span><span style="white-space:nowrap"><button class="g" onclick="editSes('${s.id}')">Editar</button><button class="g" onclick="delSes('${s.id}')">✕</button></span></div>`).join("")}</details>`:""}
@@ -180,77 +181,107 @@ setInterval(()=>{S.acts.forEach(a=>{const e=document.querySelector(`[data-t="${a
 
 let CVS="#cv",RT=null,LANG="es";
 try{LANG=localStorage.getItem("replang")==="en"?"en":"es"}catch(e){}
-const hStart=h=>h.sess.length?Math.min(...h.sess.map(q=>q.s)):Date.now();
+const hStart=h=>{const t=[...h.sess.map(q=>q.s),...h.acts.filter(a=>a.d).map(a=>a.d)];return t.length?Math.min(...t):Date.now()};
 function report(h){
   if(!h)return drawReport();
   const A=S.acts,B=S.sess;S.acts=h.acts;S.sess=h.sess;CVS="#cv2";RT=(LANG==="en"?"Report · ":"Reporte · ")+new Date(hStart(h)).toLocaleDateString(LANG,{weekday:"long",day:"numeric",month:"long",year:"numeric"});
   try{drawReport()}finally{S.acts=A;S.sess=B;CVS="#cv";RT=null}
 }
 function drawReport(){
-  const cv=$(CVS),ss=S.sess,acts=S.acts.filter(a=>ss.some(s=>s.a===a.id));
-  const W=1000,P=24,LM=200,RM=130,RH=46,top=96,rowH=28,headH=46,gap=16;
+  const cv=$(CVS),ss=S.sess,acts=S.acts.filter(a=>ss.some(s=>s.a===a.id)),nt=S.acts.filter(a=>a.d&&!ss.some(s=>s.a===a.id));
+  const W=1000,P=24,LM=200,RM=130,RH=46,top=96,rowH=28,headH=46,gap=16,NL=20,NW=W-2*P-32;
   const BG="#222220",TX="#efeee9",MU="#9a988f",LN="#363632";
-  const L=LANG==="en"?{title:"Activity report",empty:"No sessions recorded yet.",tt:"Total time: ",det:"Activity details",tot:"Total ",s1:" session",sn:" sessions",se:"Session ",run:"in progress",foot:"Each bar in the timeline is a work session.",done:"Completed",open:"Not completed"}
-    :{title:"Reporte de actividades",empty:"Aún no hay sesiones registradas.",tt:"Tiempo total: ",det:"Detalle por actividad",tot:"Total ",s1:" sesión",sn:" sesiones",se:"Sesión ",run:"en curso",foot:"Cada barra de la línea de tiempo es una sesión de trabajo.",done:"Finalizada",open:"Sin finalizar"};
+  const L=LANG==="en"?{title:"Activity report",empty:"No sessions recorded yet.",tt:"Total time: ",det:"Activity details",tot:"Total ",s1:" session",sn:" sessions",se:"Session ",run:"in progress",foot:"Each bar in the timeline is a work session.",done:"Completed",open:"Not completed",nt:"Completed without tracked time",nts:"No time tracked"}
+    :{title:"Reporte de actividades",empty:"Aún no hay sesiones registradas.",tt:"Tiempo total: ",det:"Detalle por actividad",tot:"Total ",s1:" sesión",sn:" sesiones",se:"Sesión ",run:"en curso",foot:"Cada barra de la línea de tiempo es una sesión de trabajo.",done:"Finalizada",open:"Sin finalizar",nt:"Finalizadas sin tiempo registrado",nts:"Sin tiempo"};
   const fT=t=>new Date(t).toLocaleTimeString(LANG,{hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}),
     fDay=t=>new Date(t).toLocaleDateString(LANG,{day:"numeric",month:"short"}),
     fDT=t=>fDay(t)+" "+fT(t);
   const F=(z,b)=>(b?"bold ":"")+z+"px system-ui,sans-serif";
+  // medir y ajustar texto de las notas (solo se muestran en actividades sin tiempo)
+  const mc=document.createElement("canvas").getContext("2d");mc.font=F(14);
+  const wrap=(t,m)=>{const o=[];String(t).split("\n").forEach(p=>{let l="";p.split(" ").forEach(w=>{
+    while(mc.measureText(w).width>m&&w.length>1){let i=w.length-1;while(i>1&&mc.measureText(w.slice(0,i)).width>m)i--;if(l){o.push(l);l=""}o.push(w.slice(0,i));w=w.slice(i)}
+    const k=l?l+" "+w:w;if(l&&mc.measureText(k).width>m){o.push(l);l=w}else l=k});o.push(l)});return o};
+  const ntData=nt.map(a=>{const ns=[...(a.notes||[])].sort((p,q)=>p.t-q.t).map(n=>wrap(n.x,NW));return{a,ns,h:34+ns.reduce((k,l)=>k+l.length*NL+6,0)}});
   const y0=top+acts.length*RH+52;
-  let H=160;
-  if(acts.length){H=y0+34+40;acts.forEach(a=>{H+=headH+ss.filter(s=>s.a===a.id).length*rowH+gap})}
+  let end=acts.length?y0+34:70;
+  acts.forEach(a=>{end+=headH+ss.filter(s=>s.a===a.id).length*rowH+gap});
+  if(nt.length){end+=34;ntData.forEach(d=>{end+=d.h+gap})}
+  const H=(acts.length||nt.length)?end+40:160;
   cv.width=W;cv.height=H;
   const x=cv.getContext("2d");
   const fit=(t,m)=>{while(x.measureText(t).width>m&&t.length>3)t=t.slice(0,-2);return t};
   x.fillStyle=BG;x.fillRect(0,0,W,H);
   x.textAlign="left";x.fillStyle=TX;x.font=F(24,1);x.fillText(RT||L.title,P,40);
-  if(!acts.length){x.font=F(16);x.fillStyle=MU;x.fillText(L.empty,P,80);return}
-  const t0=Math.min(...ss.map(s=>s.s)),t1=Math.max(...ss.map(s=>s.e||Date.now())),span=Math.max(t1-t0,1000);
-  x.font=F(14);x.fillStyle=MU;
-  x.fillText(fDT(t0)+"  →  "+fDT(t1)+"   ·   "+L.tt+fD(ss.reduce((n,s)=>n+dur(s),0)),P,64);
-  // línea de tiempo general
-  const cw=W-LM-RM,px=t=>LM+(t-t0)/span*cw;
-  for(let i=0;i<=5;i++){
-    const t=t0+span*i/5,xx=LM+cw*i/5;
-    x.strokeStyle=LN;x.beginPath();x.moveTo(xx,top-6);x.lineTo(xx,top+acts.length*RH);x.stroke();
-    x.fillStyle=MU;x.font=F(12);x.textAlign=i==5?"right":i==0?"left":"center";
-    x.fillText(span>864e5?fDay(t)+" "+fT(t).slice(0,5):fT(t).slice(0,5),xx,top+acts.length*RH+20);
-  }
-  x.textAlign="left";
-  acts.forEach((a,i)=>{
-    const y=top+i*RH;
-    x.font=F(14);x.fillStyle=TX;x.fillText(fit(a.n,LM-34),P,y+RH/2+5);
-    x.fillStyle=MU;x.textAlign="right";x.fillText(fD(tot(a)),W-16,y+RH/2+5);x.textAlign="left";
-    x.fillStyle=col(a);
-    ss.filter(s=>s.a===a.id).forEach(s=>{const x1=px(s.s);x.fillRect(x1,y+10,Math.max(px(s.e||Date.now())-x1,3),RH-20)});
-  });
-  // detalle por actividad
-  let y=y0;
-  x.fillStyle=TX;x.font=F(18,1);x.fillText(L.det,P,y+8);
-  y+=34;
-  acts.forEach(a=>{
-    const list=ss.filter(s=>s.a===a.id).sort((m,n)=>m.s-n.s),h=headH+list.length*rowH;
-    const mx=Math.max(...list.map(dur),1);
-    x.fillStyle=col(a);x.fillRect(P,y,6,h-6);
-    x.font=F(17,1);x.fillStyle=TX;const nm=fit(a.n,430);x.fillText(nm,P+18,y+20);const nw=x.measureText(nm).width;
-    x.font=F(12,1);x.fillStyle=a.d?"#5fb8a0":"#e8a04a";x.fillText(a.d?"✓ "+L.done:L.open,P+18+nw+12,y+20);
-    x.font=F(14);x.fillStyle=col(a);x.textAlign="right";
-    x.fillText(L.tot+fD(tot(a))+"  ·  "+list.length+(list.length==1?L.s1:L.sn),W-P,y+20);
+  if(!acts.length&&!nt.length){x.font=F(16);x.fillStyle=MU;x.fillText(L.empty,P,80);return}
+  let y=acts.length?y0:70;
+  if(acts.length){
+    const t0=Math.min(...ss.map(s=>s.s)),t1=Math.max(...ss.map(s=>s.e||Date.now())),span=Math.max(t1-t0,1000);
+    x.font=F(14);x.fillStyle=MU;
+    x.fillText(fDT(t0)+"  →  "+fDT(t1)+"   ·   "+L.tt+fD(ss.reduce((n,s)=>n+dur(s),0)),P,64);
+    // línea de tiempo general
+    const cw=W-LM-RM,px=t=>LM+(t-t0)/span*cw;
+    for(let i=0;i<=5;i++){
+      const t=t0+span*i/5,xx=LM+cw*i/5;
+      x.strokeStyle=LN;x.beginPath();x.moveTo(xx,top-6);x.lineTo(xx,top+acts.length*RH);x.stroke();
+      x.fillStyle=MU;x.font=F(12);x.textAlign=i==5?"right":i==0?"left":"center";
+      x.fillText(span>864e5?fDay(t)+" "+fT(t).slice(0,5):fT(t).slice(0,5),xx,top+acts.length*RH+20);
+    }
     x.textAlign="left";
-    list.forEach((s,i)=>{
-      const yy=y+headH+i*rowH;
-      x.fillStyle=MU;x.font=F(13);x.fillText(L.se+(i+1),P+18,yy);
-      x.fillStyle=TX;x.font=F(14);
-      const fin=s.e?(fDay(s.s)===fDay(s.e)?fT(s.e):fDT(s.e)):L.run;
-      x.fillText(fDT(s.s)+"  →  "+fin,P+90,yy);
-      x.fillStyle=LN;x.fillRect(600,yy-11,230,10);
-      x.fillStyle=col(a);x.fillRect(600,yy-11,Math.max(230*dur(s)/mx,3),10);
-      x.fillStyle=TX;x.textAlign="right";x.fillText(fD(dur(s)),W-P,yy);x.textAlign="left";
+    acts.forEach((a,i)=>{
+      const yy=top+i*RH;
+      x.font=F(14);x.fillStyle=TX;x.fillText(fit(a.n,LM-34),P,yy+RH/2+5);
+      x.fillStyle=MU;x.textAlign="right";x.fillText(fD(tot(a)),W-16,yy+RH/2+5);x.textAlign="left";
+      x.fillStyle=col(a);
+      ss.filter(s=>s.a===a.id).forEach(s=>{const x1=px(s.s);x.fillRect(x1,yy+10,Math.max(px(s.e||Date.now())-x1,3),RH-20)});
     });
-    y+=h+gap;
-    x.strokeStyle=LN;x.beginPath();x.moveTo(P,y-gap/2-3);x.lineTo(W-P,y-gap/2-3);x.stroke();
-  });
-  x.fillStyle=MU;x.font=F(12);x.fillText(L.foot,P,H-14);
+    // detalle por actividad
+    x.fillStyle=TX;x.font=F(18,1);x.fillText(L.det,P,y+8);
+    y+=34;
+    acts.forEach(a=>{
+      const list=ss.filter(s=>s.a===a.id).sort((m,n)=>m.s-n.s),h=headH+list.length*rowH;
+      const mx=Math.max(...list.map(dur),1);
+      x.fillStyle=col(a);x.fillRect(P,y,6,h-6);
+      x.font=F(17,1);x.fillStyle=TX;const nm=fit(a.n,430);x.fillText(nm,P+18,y+20);const nw=x.measureText(nm).width;
+      x.font=F(12,1);x.fillStyle=a.d?"#5fb8a0":"#e8a04a";x.fillText(a.d?"✓ "+L.done:L.open,P+18+nw+12,y+20);
+      x.font=F(14);x.fillStyle=col(a);x.textAlign="right";
+      x.fillText(L.tot+fD(tot(a))+"  ·  "+list.length+(list.length==1?L.s1:L.sn),W-P,y+20);
+      x.textAlign="left";
+      list.forEach((s,i)=>{
+        const yy=y+headH+i*rowH;
+        x.fillStyle=MU;x.font=F(13);x.fillText(L.se+(i+1),P+18,yy);
+        x.fillStyle=TX;x.font=F(14);
+        const fin=s.e?(fDay(s.s)===fDay(s.e)?fT(s.e):fDT(s.e)):L.run;
+        x.fillText(fDT(s.s)+"  →  "+fin,P+90,yy);
+        x.fillStyle=LN;x.fillRect(600,yy-11,230,10);
+        x.fillStyle=col(a);x.fillRect(600,yy-11,Math.max(230*dur(s)/mx,3),10);
+        x.fillStyle=TX;x.textAlign="right";x.fillText(fD(dur(s)),W-P,yy);x.textAlign="left";
+      });
+      y+=h+gap;
+      x.strokeStyle=LN;x.beginPath();x.moveTo(P,y-gap/2-3);x.lineTo(W-P,y-gap/2-3);x.stroke();
+    });
+  }
+  // actividades realizadas sin tiempo (con sus notas)
+  if(nt.length){
+    x.fillStyle=TX;x.font=F(18,1);x.textAlign="left";x.fillText(L.nt,P,y+8);
+    y+=34;
+    ntData.forEach(d=>{
+      const a=d.a;
+      x.fillStyle=col(a);x.fillRect(P,y,6,d.h-6);
+      x.font=F(17,1);x.fillStyle=TX;const nm=fit(a.n,430);x.fillText(nm,P+18,y+20);const nw=x.measureText(nm).width;
+      x.font=F(12,1);x.fillStyle="#5fb8a0";x.fillText("✓ "+L.done,P+18+nw+12,y+20);
+      x.font=F(14);x.fillStyle=MU;x.textAlign="right";x.fillText(L.nts,W-P,y+20);x.textAlign="left";
+      let yy=y+44;
+      d.ns.forEach(ls=>{
+        x.font=F(14);x.fillStyle=MU;x.fillText("•",P+18,yy);
+        x.fillStyle=TX;ls.forEach(l=>{x.fillText(l,P+32,yy);yy+=NL});
+        yy+=6;
+      });
+      y+=d.h+gap;
+      x.strokeStyle=LN;x.beginPath();x.moveTo(P,y-gap/2-3);x.lineTo(W-P,y-gap/2-3);x.stroke();
+    });
+  }
+  if(acts.length){x.fillStyle=MU;x.font=F(12);x.textAlign="left";x.fillText(L.foot,P,H-14)}
 }
 const pad=n=>String(n).padStart(2,"0");
 const toL=t=>{const d=new Date(t);return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`};
@@ -291,7 +322,7 @@ $("#nNo").onclick=()=>$("#dlgN").close();
 $("#nOk").onclick=()=>{
   stopAll();
   const hh={acts:JSON.parse(JSON.stringify(S.acts)),sess:JSON.parse(JSON.stringify(S.sess))};
-  if(hh.sess.length){
+  if(hh.sess.length||hh.acts.some(a=>a.d)){
     hh.id=uid();hh.label=new Date(hStart(hh)).toLocaleDateString("es",{weekday:"long",day:"numeric",month:"long",year:"numeric"});S.hist.push(hh);
     hSel=null;
   }
