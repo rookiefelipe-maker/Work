@@ -42,6 +42,11 @@ button.g{border:0;background:none;color:var(--mut);padding:4px 8px}
 .acts button{width:100%;font-size:13px;padding:8px 6px;text-align:center}
 .card button.chip{align-self:flex-start;margin-top:10px;font-size:12px;padding:3px 11px;border-radius:999px;color:var(--mut);background:none}
 .card button.chip:hover{color:var(--ac);border-color:var(--ac)}
+.card button.pri{align-self:flex-start;margin-top:10px;font-size:12px;padding:3px 11px;border-radius:999px;color:var(--mut);background:none;font-weight:600}
+.card button.pri.p0{font-weight:400}
+.card button.pri.p1{color:var(--red);border-color:var(--red);background:#e5776a1f}
+.card button.pri.p2{color:#e8a04a;border-color:#e8a04a;background:#e8a04a1f}
+.card button.pri.p3{color:#7aa2e0;border-color:#7aa2e0;background:#7aa2e01f}
 .top{display:flex;align-items:center;gap:10px;justify-content:space-between}
 .name{font-weight:600;word-break:break-word}
 .sub{color:var(--mut);font-size:13px}
@@ -70,8 +75,9 @@ canvas{width:100%;height:auto;border:1px solid var(--bd);border-radius:12px;back
 <body>
 <main>
 <div class="top" style="margin-bottom:16px"><h1 style="margin:0">Registro de actividades</h1><button id="newday">Nuevo día</button></div>
-<div class="row">
-  <input id="nm" placeholder="Nueva actividad (ej: Video de cumpleaños)" maxlength="80">
+<div class="row" style="flex-wrap:wrap">
+  <input id="nm" placeholder="Nueva actividad (ej: Video de cumpleaños)" maxlength="80" style="min-width:200px">
+  <select id="pr" style="flex:0 0 auto" aria-label="Prioridad"><option value="0">Sin prioridad</option><option value="1">🔴 Alta</option><option value="2">🟠 Media</option><option value="3">🔵 Baja</option></select>
   <button class="p" id="add">Agregar</button>
   <button id="showbulk">Agregar varias</button>
 </div>
@@ -142,8 +148,11 @@ const run=a=>S.sess.find(s=>s.a===a.id&&!s.e);
 
 function stopAll(){S.sess.forEach(s=>{if(!s.e)s.e=Date.now()})}
 function toggle(id){const a=S.acts.find(x=>x.id===id);if(run(a)){stopAll()}else{stopAll();S.sess.push({id:uid(),a:id,s:Date.now(),e:null})}save();render()}
-function addAct(){const v=$("#nm").value.trim();if(!v)return;S.acts.push({id:uid(),n:v,c:COLORS[S.acts.length%COLORS.length]});$("#nm").value="";save();render()}
-function addBulk(){const ls=$("#bulk").value.split("\n").map(l=>l.replace(/^\s*(?:[-•*]|\d+[.)])\s*/,"").trim()).filter(Boolean);if(!ls.length)return;ls.forEach(n=>S.acts.push({id:uid(),n:n.slice(0,80),c:COLORS[S.acts.length%COLORS.length]}));$("#bulk").value="";$("#bulkbox").hidden=true;save();render()}
+const PRI=["","Alta","Media","Baja"];
+function newAct(n){const o={id:uid(),n:n,c:COLORS[S.acts.length%COLORS.length]},p=+$("#pr").value;if(p)o.p=p;return o}
+function setPri(id){const a=S.acts.find(x=>x.id===id);if(!a)return;const p=((a.p||0)+1)%4;p?a.p=p:delete a.p;save();render()}
+function addAct(){const v=$("#nm").value.trim();if(!v)return;S.acts.push(newAct(v));$("#nm").value="";save();render()}
+function addBulk(){const ls=$("#bulk").value.split("\n").map(l=>l.replace(/^\s*(?:[-•*]|\d+[.)])\s*/,"").trim()).filter(Boolean);if(!ls.length)return;ls.forEach(n=>S.acts.push(newAct(n.slice(0,80))));$("#bulk").value="";$("#bulkbox").hidden=true;save();render()}
 function fin(id){const a=S.acts.find(x=>x.id===id);if(!a)return;if(!a.d){S.sess.forEach(s=>{if(s.a===id&&!s.e)s.e=Date.now()});a.d=Date.now()}else delete a.d;save();render()}
 function toggleRec(id){const a=S.acts.find(x=>x.id===id);if(!a)return;a.r?delete a.r:a.r=1;save();render()}
 function delAct(id){if(!confirm("¿Eliminar la actividad y sus registros?"))return;S.acts=S.acts.filter(a=>a.id!==id);S.sess=S.sess.filter(s=>s.a!==id);save();render()}
@@ -152,12 +161,13 @@ function delSes(id){S.sess=S.sess.filter(s=>s.id!==id);save();render()}
 function render(){
   const L=$("#list");
   if(!S.acts.length){L.innerHTML='<div class="empty">Agrega tu primera actividad arriba.</div>';return}
-  L.innerHTML=[...S.acts].sort((x,y)=>(x.d?1:0)-(y.d?1:0)).map(a=>{
+  L.innerHTML=[...S.acts].sort((x,y)=>(x.d?1:0)-(y.d?1:0)||(x.d?0:(x.p||4)-(y.p||4))).map(a=>{
     const r=run(a),ss=S.sess.filter(s=>s.a===a.id).sort((x,y)=>y.s-x.s);
     return `<div class="card" style="--c:${col(a)};${a.d?'opacity:.6':''}">
       <div class="top"><div><div class="name">${a.d?'✓ ':''}${esc(a.n)}</div>
       <div class="sub" data-t="${a.id}">${r?'<span class="live">● Trabajando · </span>':''}${a.d?'Finalizada el '+fDT(a.d)+' · ':''}Total: ${fD(tot(a))} · ${ss.length} sesión(es)</div></div>
       <button class="g rec${a.r?' on':''}" aria-pressed="${!!a.r}" title="${a.r?'Recurrente: vuelve cada día (clic para quitar)':'Marcar como recurrente: vuelve cada día'}" onclick="toggleRec('${a.id}')">↻</button></div>
+      ${a.d?"":`<button class="pri p${a.p||0}" title="Clic para cambiar la prioridad" onclick="setPri('${a.id}')">${a.p?'● '+PRI[a.p]:'+ Prioridad'}</button>`}
       ${a.d&&!ss.length?`<div class="tags"><span class="tag">Sin tiempo · aparece en el reporte con sus notas</span></div>`:""}
       ${a.carried&&!a.d?`<div class="tags"><span class="tag warn">↪ ${a.carried===1?'Pendiente de ayer':'Pendiente desde hace '+a.carried+' días'}</span></div>`:""}
       ${(a.notes||[]).length?`<button class="chip" onclick="viewNotes('${a.id}')">Ver notas (${a.notes.length})</button>`:""}
@@ -327,7 +337,7 @@ $("#nOk").onclick=()=>{
     hSel=null;
   }
   const keep=$("#keep").checked;
-  S.acts=S.acts.filter(a=>a.r||(keep&&!a.d)).map(a=>{const o={id:a.id,n:a.n,notes:a.d?[]:(a.notes||[])};if(a.r)o.r=1;if(!a.d)o.carried=(a.carried||0)+1;return o});
+  S.acts=S.acts.filter(a=>a.r||(keep&&!a.d)).map(a=>{const o={id:a.id,n:a.n,notes:a.d?[]:(a.notes||[])};if(a.r)o.r=1;if(a.p)o.p=a.p;if(!a.d)o.carried=(a.carried||0)+1;return o});
   S.sess=[];save();$("#dlgN").close();render();report();renderHist();
   $("#bulkbox").hidden=false;$("#bulk").focus();
 };
